@@ -1,63 +1,65 @@
-// QUEUE ($QUEUE) — a one-line memecoin pitch.
+// QUEUE ($QUEUE) — one-line memecoin pitch, make.fun entry.
 //
-// The program writes the pitch to entry.txt inside the output directory
-// named by MAKEFUN_OUTPUT_DIR (default /output) and checks the result
-// against the competition gate before it exits: the text must be UTF-8,
-// one line, 1-160 characters, and not blank.
+// Writes the pitch to $MAKEFUN_OUTPUT_DIR/entry.txt (default /output) and
+// self-checks the competition gate before writing: 1-160 characters,
+// exactly one line, no blank text, no leading or trailing whitespace.
+// Node 22+, standard library only.
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-const PITCH_TEXT =
+const PITCH =
   "QUEUE is the first coin where you only move up when the person ahead of you gives up, so patience is literally the yield.";
 
 const GATE_MIN = 1;
 const GATE_MAX = 160;
 
-function abort(reason: string): never {
-  console.error(`error: ${reason}`);
-  process.exit(1);
+function countChars(text: string): number {
+  // Spread counts Unicode code points, not UTF-16 code units.
+  return [...text].length;
 }
 
-function checkGate(text: string): number {
-  // Count characters as Unicode code points, the way a scorer counts them,
-  // so a multi-byte character can never slip past the limit unnoticed.
-  const chars = Array.from(text).length;
-  if (chars < GATE_MIN || chars > GATE_MAX) {
-    abort(`pitch is ${chars} characters, outside the ${GATE_MIN}-${GATE_MAX} gate`);
-  }
-  if (text.trim() === "") {
-    abort("pitch is blank");
+function validatePitch(text: string): void {
+  const n = countChars(text);
+  if (n < GATE_MIN || n > GATE_MAX) {
+    throw new Error(`pitch is ${n} chars; the gate allows ${GATE_MIN}-${GATE_MAX}`);
   }
   if (text.includes("\n") || text.includes("\r")) {
-    abort("pitch must be one line, with no newline in it");
+    throw new Error("pitch must be a single line (no newlines)");
+  }
+  if (text.trim().length === 0) {
+    throw new Error("pitch must not be blank");
   }
   if (text !== text.trim()) {
-    abort("pitch has stray space at the start or the end");
+    throw new Error("pitch has leading or trailing whitespace");
   }
-  return chars;
 }
 
-function main(): void {
-  const chars = checkGate(PITCH_TEXT);
-
-  const dir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
-  if (dir === "") {
-    abort("MAKEFUN_OUTPUT_DIR is set but empty; refusing to write entry.txt to the working directory");
+function resolveOutputDir(): string {
+  const dir = process.env.MAKEFUN_OUTPUT_DIR;
+  if (dir === undefined) return "/output";
+  if (dir.trim() === "") {
+    throw new Error("MAKEFUN_OUTPUT_DIR is set but empty; refusing to guess a location");
   }
-  const file = join(dir, "entry.txt");
+  return dir;
+}
 
+function run(): void {
+  validatePitch(PITCH);
+  const dir = resolveOutputDir();
   mkdirSync(dir, { recursive: true });
-  writeFileSync(file, PITCH_TEXT, "utf8");
-
-  // Read the file back and make sure it holds exactly the pitch, nothing
-  // more: no trailing newline, no re-encoding surprise.
-  const back = readFileSync(file, "utf8");
-  if (back !== PITCH_TEXT) {
-    abort("entry.txt does not read back as the pitch");
+  const target = join(dir, "entry.txt");
+  writeFileSync(target, PITCH, "utf8");
+  const back = readFileSync(target, "utf8");
+  if (back !== PITCH) {
+    throw new Error("read-back check failed: entry.txt does not match the pitch");
   }
-
-  console.log(`wrote ${file} (${chars} characters)`);
+  const writtenBytes = Buffer.byteLength(back, "utf8");
+  const expectedBytes = Buffer.byteLength(PITCH, "utf8");
+  if (writtenBytes !== expectedBytes) {
+    throw new Error(`byte-length check failed: wrote ${writtenBytes} bytes, expected ${expectedBytes}`);
+  }
+  console.log(`wrote ${target} (${countChars(PITCH)} chars, ${writtenBytes} bytes)`);
 }
 
-main();
+run();
